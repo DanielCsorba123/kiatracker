@@ -1,5 +1,6 @@
 #!/bin/sh
 # Brings the network back when a Raspberry Pi's onboard Wi-Fi (brcmfmac) stops answering.
+# Also restarts the collector container when it can't resolve names although the Pi can.
 #
 # The chip can hang with firmware timeouts (dmesg: "brcmf_... -110") while Linux keeps running, so the
 # hardware watchdog never fires and the collector silently misses readings until someone power-cycles it.
@@ -17,9 +18,30 @@ online() {
     ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1
 }
 
+# The Pi being online isn't enough: in Nov 2026 its DNS pointed at Tailscale's resolver, which Docker
+# containers can't reach, and the collector failed every poll for two days while this script saw "online".
+# So also look up a name from inside the collector; if that fails, restart it (at most every 30 minutes) so it
+# picks up the host's current DNS.
+collector_dns() {
+    container=$(docker ps -q --filter label=com.docker.compose.service=collector 2>/dev/null | head -n 1)
+    [ -z "$container" ] && return 0
+    if docker exec "$container" python -c 'import socket; socket.gethostbyname("api.open-meteo.com")' \
+        >/dev/null 2>&1; then return 0; fi
+    now=$(date +%s)
+    last=$(cat "$STATE/last-restart" 2>/dev/null || echo 0)
+    if [ $(( now - last )) -ge 1800 ]; then
+        echo "$now" > "$STATE/last-restart"
+        logger -t wifi-watchdog "the collector can't resolve names; restarting it"
+        docker restart "$container" >/dev/null
+    else
+        logger -t wifi-watchdog "the collector still can't resolve names; restarted it less than 30 min ago"
+    fi
+}
+
 if online; then
     if [ -s "$STATE/fails" ]; then logger -t wifi-watchdog "network back"; fi
     rm -f "$STATE/fails"
+    collector_dns
     exit 0
 fi
 

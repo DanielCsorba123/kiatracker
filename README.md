@@ -151,6 +151,10 @@ Output goes to `data/logs/`. Readings are lost while the PC is off.
   sudo tailscale serve --bg 8501
   ```
 
+  If the host runs the Docker collector, also run `sudo tailscale set --accept-dns=false`. Otherwise
+  Tailscale can point the host's DNS at its own resolver (100.100.100.100), which containers can't reach, and
+  every poll fails while the host itself looks fine.
+
   The dashboard is then at `https://<host>.<tailnet>.ts.net`, reachable only by your own Tailscale devices.
   Don't publish the port on your router or LAN: the dashboard shows where you drive.
 - **Ad hoc over SSH:** `ssh -L 8501:127.0.0.1:8501 you@host`, then http://127.0.0.1:8501.
