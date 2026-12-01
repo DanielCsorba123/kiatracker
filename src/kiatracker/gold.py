@@ -15,6 +15,7 @@ MOVE_THRESHOLD_KM = 0.05
 MIN_KM_FOR_CONSUMPTION = 5.0  # below this, 0.5 % SOC steps make kWh/100 km meaningless
 UNSEEN_AFTER = timedelta(hours=1)  # a drive seen only as an odometer jump across this much silence
 PLAUSIBLE_KWH_100KM = (6.0, 45.0)  # outside this an EV3's measured consumption is a data problem
+FROZEN_AFTER = timedelta(minutes=15)  # a trip boundary this far from any reading fell in a data freeze
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,7 @@ class Drive:
     api_trips: int
     location_points: int
     in_progress: bool
-    quality: str = "ok"  # "gap": energy unknown (unseen period); "implausible": energy impossible
+    quality: str = "ok"  # "gap": energy unknown (unseen period or data freeze); "implausible": impossible
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,8 @@ def derive_drives(
         energy = kwh(diff(soc_start, soc_end), capacity_kwh)
         distance = diff(last.odometer_km, start.odometer_km)
         quality = drive_quality(start, first, energy, distance)
+        if quality == "ok" and trips and cut_in_a_freeze(start, last, start_ts, end_ts):
+            quality = "gap"
         if quality != "ok":
             energy = None  # the distance (odometer) is still exact; the energy is not
         loc_start: LocationReading | None = locations.latest_at(start.ts)
@@ -239,6 +242,22 @@ def drive_quality(start: DrivingReading, first: DrivingReading, energy, distance
     if measured is not None and not PLAUSIBLE_KWH_100KM[0] <= measured <= PLAUSIBLE_KWH_100KM[1]:
         return "implausible"
     return "ok"
+
+
+def cut_in_a_freeze(
+    start: DrivingReading, last: DrivingReading, start_ts: datetime, end_ts: datetime
+) -> bool:
+    """True when the car's trip list split a drive inside a data freeze.
+
+    Sometimes the car keeps driving but stops reporting for up to an hour, then sends one reading with the
+    whole jump in distance and charge. Inside one drive that's harmless: both ends are still fresh. But when
+    a trip boundary falls in the freeze, the readings can't be split: the earlier trip ends at a reading taken
+    long before it finished, and the later one starts from that same stale reading, so it gets all the
+    distance in a few minutes (452 km/h on 26 Nov). Neither trip's energy or duration can be trusted.
+    """
+    stale_start = start.ignition_on and start_ts - start.ts > FROZEN_AFTER
+    stale_end = end_ts - last.ts > FROZEN_AFTER
+    return stale_start or stale_end
 
 
 def derive_charging_sessions(

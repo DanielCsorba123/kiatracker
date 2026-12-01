@@ -51,7 +51,7 @@ Readings are deduplicated by (group, car timestamp).
 | `start_zone`, `end_zone` | `home` / `other` (null without a configured home) |
 | `api_trips`, `location_points` | evidence behind the drive |
 | `in_progress` | the car is still driving |
-| `quality` | `ok`, `gap` (unseen period before the drive: energy unknown) or `implausible` (charge rose, or outside 6–45 kWh/100 km); see [ADR 0004](decisions/0004-data-quality-guardrails.md) |
+| `quality` | `ok`, `gap` (energy unknown: an unseen period before the drive, or the car's trip list split the drive inside a data freeze) or `implausible` (charge rose, or outside 6–45 kWh/100 km); see [ADR 0004](decisions/0004-data-quality-guardrails.md) |
 
 ### `drive_segments`
 

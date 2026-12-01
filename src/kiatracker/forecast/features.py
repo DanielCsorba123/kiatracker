@@ -16,6 +16,9 @@ T_BASE = 18.0  # °C below which heating draws power
 T_COOL = 24.0  # °C above which air conditioning draws power
 MIN_KM = 5.0  # shorter drives are too coarse to measure (0.5 % SOC steps)
 MIN_STRETCH_KPH = 5.0  # a 5-minute stretch spent mostly parked would make heating per km explode
+MAX_STRETCH_KPH = 140.0  # faster is a GPS timing artefact (two fixes logged too close together)
+MAX_ROAD_FACTOR = 2.0  # odometer km per straight-line km; above it the stretches saw too little of
+#                         the road (usually 1.0-1.3), so their scaled-up speeds would be wild
 COLUMNS = (
     "drive_id",
     "start_ts",
@@ -58,16 +61,19 @@ def segment_features(segments: list[Segment], distance_km: float) -> dict | None
 
     Climb and regen are metres per 100 km of the drive (regen negative: descents give energy back).
     Unknown terrain counts as flat. Stretches are straight lines between GPS readings, shorter than the road,
-    so each one's speed is scaled by the road factor: odometer distance / straight-line total.
+    so each one's speed is scaled by the road factor: odometer distance / straight-line total. None too when
+    the stretches cover too little of the drive to say how fast it went (road factor above MAX_ROAD_FACTOR).
     """
     if not segments or any(s.temp_c is None or s.headwind_kph is None for s in segments):
         return None
     total = sum(s.km for s in segments)
     road_factor = distance_km / total if total > 0 else 1.0  # the odometer is the trusted distance
+    if road_factor > MAX_ROAD_FACTOR:
+        return None
     sums = dict.fromkeys(("aero", "heat", "cold", "cool", "time"), 0.0)
     temp = headwind = 0.0
     for s in segments:
-        speed = max(s.speed_kph * road_factor, MIN_STRETCH_KPH)
+        speed = min(max(s.speed_kph * road_factor, MIN_STRETCH_KPH), MAX_STRETCH_KPH)
         x = physics(speed, s.temp_c, (speed + s.headwind_kph) ** 2)
         for name in sums:
             sums[name] += s.km * x[name]

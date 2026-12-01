@@ -34,3 +34,22 @@ are set to null. They are excluded from the model and shown with their flag in t
   silently wrong whenever the guess is wrong. Recorded data should not be invented.
 - **Outlier removal by residual:** would remove drives because the model dislikes them, which hides model
   error; quality rules are about the measurement, not the model.
+
+## Addendum, December 2026: data freezes and stretch speeds
+
+The model's backtest error jumped from 2.99 to 5.35 kWh/100 km. It was worse than predicting the average,
+and five coefficients collapsed to zero. There were two measurement problems, both now guarded against:
+
+- **Data freezes.** Twice the car kept driving but stopped reporting for 34–52 minutes. Then one reading
+  arrived with the whole jump in distance and charge. The car's trip list split each freeze into two trips.
+  The later trip started from the stale reading, so it got all the distance in a few minutes (452 and
+  185 km/h); the earlier one was cut short. A drive whose trip boundary lies more than 15 minutes from the
+  nearest reading is now `gap`. A freeze *inside* one drive stays `ok`, because both ends are fresh readings.
+- **Stretch speeds.** The model's air drag uses the speed on each GPS stretch, scaled up to the odometer
+  distance. If the stretches cover too little of the road (odometer ÷ straight-line distance above 2, where
+  1.0–1.3 is normal), the drive falls back to whole-drive features. Each stretch is capped at 140 km/h,
+  because faster is two GPS fixes logged too close together.
+
+One impossible drive, with an air-drag term about 20 times normal, outweighed dozens of good ones in the
+least-squares fit. With the guards in place, 8 more drives are excluded (171 of 3 951 km). The backtest error
+fell to 2.41, against 2.81 for the specifications and 3.34 for the mean.

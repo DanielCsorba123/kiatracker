@@ -269,3 +269,37 @@ def test_charge_rising_during_a_drive_is_flagged():
 def test_normal_drive_is_ok():
     [d] = drives_of(simple_drive())
     assert d.quality == "ok"
+
+
+def frozen_readings(api_trips):
+    """Nov 26: the car reported every minute, then nothing for 52 minutes while it kept driving; at the end
+    one reading arrived with +34 km and -8.5 % at once. Only the time window around the freeze is unknown."""
+    driving = [drv(0, 1000.0, False)] + [drv(m, 1000.0 + m * 0.5, True) for m in range(1, 11)]
+    driving += [drv(62, 1039.0, True), drv(63, 1039.2, False)]
+    battery = [bat(0, 80.0), bat(10, 79.0), bat(62, 70.5), bat(63, 70.5)]
+    return Readings(battery=battery, driving=driving, api_trips=api_trips)
+
+
+def test_data_freeze_inside_one_drive_keeps_it_measurable():
+    """Both ends are fresh readings, so distance, energy and duration are still right."""
+    [d] = drives_of(frozen_readings([]))
+    assert d.distance_km == pytest.approx(39.2)
+    assert d.quality == "ok" and d.kwh_per_100km == pytest.approx(9.5 / 100 * CAP / 39.2 * 100)
+
+
+def test_data_freeze_flags_both_trips_it_splits():
+    """The car's trip list split the freeze: the first trip's distance is cut short at its last reading,
+    the second gets the whole jump in a 5-minute window (452 km/h). Neither can be measured."""
+    first, second = drives_of(frozen_readings([ApiTrip(at(1), at(45)), ApiTrip(at(58), at(63))]))
+    assert first.quality == "gap" and second.quality == "gap"
+    assert first.kwh_per_100km is None and second.kwh_per_100km is None
+
+
+def test_long_standstill_with_ignition_on_is_not_a_freeze():
+    """Sitting in the car with the heater on: no new readings, but the odometer didn't move either."""
+    driving = [drv(0, 1000.0, False)] + [drv(m, 1000.0 + m * 0.6, True) for m in range(1, 11)]
+    driving += [drv(40, 1006.0, True)] + [drv(m, 1006.0 + (m - 40) * 0.6, True) for m in range(41, 51)]
+    driving += [drv(51, 1012.2, False)]
+    battery = [bat(0, 80.0), bat(10, 79.0), bat(40, 78.0), bat(51, 77.0)]
+    [d] = drives_of(Readings(battery=battery, driving=driving))
+    assert d.quality == "ok"
