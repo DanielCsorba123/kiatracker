@@ -264,7 +264,10 @@ def test_week_buckets_are_iso_weeks(tiny):
 
 
 def test_current_bucket_is_marked_incomplete(demo, all_time):
-    s = q.savings(q.costs(demo, all_time, q.CostAssumptions(), "month"), "month", date.today())
+    # "Today" is the day of the last simulated drive: on the 1st of a month the demo may have none yet, and
+    # the latest bucket is then rightly the complete previous month.
+    today = demo.execute("select max(start_ts) from drives").fetchone()[0].date()
+    s = q.savings(q.costs(demo, all_time, q.CostAssumptions(), "month"), "month", today)
     assert not s["complete"].iloc[-1] and s["complete"].iloc[:-1].all()
     assert (s["saved_huf"] == s["petrol_huf"] - s["ev_huf"]).all()
 
