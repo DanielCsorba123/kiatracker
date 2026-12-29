@@ -3,7 +3,8 @@ from datetime import date
 import pytest
 
 from kiatracker.dashboard import queries as q
-from kiatracker.dashboard.queries import Period
+from kiatracker.dashboard.queries import Period, connect
+from kiatracker.dashboard.source import build_demo_database
 
 FORBIDDEN = {"lat", "lon", "latitude", "longitude", "vin"}
 
@@ -44,8 +45,13 @@ def test_drives_table_is_local_time_with_weather(demo, all_time):
     assert d["start_local"].is_monotonic_decreasing
 
 
-def test_cold_costs_more_in_demo(demo, all_time):
-    bands = q.consumption_by_band(demo, all_time, "temp_c", [-20, 5, 40])
+def test_cold_costs_more_in_demo(tmp_path):
+    """Fixed summer-to-winter dates: a demo ending today can have too little contrast."""
+    path = build_demo_database(tmp_path, days=180, seed=11, until=date(2026, 1, 15))
+    with connect(path) as con:
+        bands = q.consumption_by_band(
+            con, Period(date(2025, 7, 1), date(2026, 1, 15)), "temp_c", [-20, 5, 40]
+        )
     assert list(bands["band"]) == ["under 5", "5+"]
     assert bands["kwh_per_100km"].iloc[0] > bands["kwh_per_100km"].iloc[1]
 
