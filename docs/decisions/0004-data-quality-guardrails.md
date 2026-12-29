@@ -53,3 +53,16 @@ and five coefficients collapsed to zero. There were two measurement problems, bo
 One impossible drive, with an air-drag term about 20 times normal, outweighed dozens of good ones in the
 least-squares fit. With the guards in place, 8 more drives are excluded (171 of 3 951 km). The backtest error
 fell to 2.41, against 2.81 for the specifications and 3.34 for the mean.
+
+## Addendum, end of December 2026: charge at departure and impossible speeds
+
+A health check of the model's largest misses found two more measurement problems:
+
+- **Stale charge after charging.** A drive that starts right after unplugging took its starting charge from the
+  last parked reading, up to a few minutes old and still charging (96.5 % when the car left with 100 %), so its
+  consumption came out too low. If that reading was charging, the first unplugged reading is used instead.
+  This corrected 10 drives; no drive is lost.
+- **Freezes just under the limit.** A freeze of 14.5 minutes passed the 15-minute rule and produced a drive at
+  178 km/h. A drive of 5 km or more averaging over 140 km/h is now `implausible`, whatever caused it.
+
+On the same 276 drives, the backtest error fell from 2.14 to 1.99 kWh/100 km (specifications 2.43, mean 3.08).

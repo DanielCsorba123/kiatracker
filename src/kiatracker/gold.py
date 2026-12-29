@@ -15,6 +15,7 @@ MOVE_THRESHOLD_KM = 0.05
 MIN_KM_FOR_CONSUMPTION = 5.0  # below this, 0.5 % SOC steps make kWh/100 km meaningless
 UNSEEN_AFTER = timedelta(hours=1)  # a drive seen only as an odometer jump across this much silence
 PLAUSIBLE_KWH_100KM = (6.0, 45.0)  # outside this an EV3's measured consumption is a data problem
+MAX_AVERAGE_KPH = 140.0  # a whole drive averaging more is a data problem (Hungary's limit is 130)
 FROZEN_AFTER = timedelta(minutes=15)  # a trip boundary this far from any reading fell in a data freeze
 
 
@@ -179,13 +180,15 @@ def derive_drives(
             end_ts = last.ts
         mid_ts = start_ts + (end_ts - start_ts) / 2
 
-        soc_start = getattr(battery.latest_at(start.ts), "soc", None)
+        soc_start = charge_at_departure(battery, start.ts, last.ts)
         soc_end = getattr(battery.latest_at(last.ts), "soc", None)
         energy = kwh(diff(soc_start, soc_end), capacity_kwh)
         distance = diff(last.odometer_km, start.odometer_km)
         quality = drive_quality(start, first, energy, distance)
         if quality == "ok" and trips and cut_in_a_freeze(start, last, start_ts, end_ts):
             quality = "gap"
+        if quality == "ok" and too_fast(distance, start_ts, end_ts):
+            quality = "implausible"
         if quality != "ok":
             energy = None  # the distance (odometer) is still exact; the energy is not
         loc_start: LocationReading | None = locations.latest_at(start.ts)
@@ -225,6 +228,30 @@ def derive_drives(
             )
         )
     return drives
+
+
+def charge_at_departure(battery: Timeline, start: datetime, end: datetime) -> float | None:
+    """Charge when the car set off. If the last reading before the drive was still charging, the charge kept
+    rising until the plug came out: use the first unplugged reading (100 % on 13 Dec, not 96.5 %), unless the
+    car had already used more than that by then."""
+    before = battery.latest_at(start)
+    soc = getattr(before, "soc", None)
+    if before is None or not before.charging:
+        return soc
+    i = bisect_right(battery.times, start)
+    j = bisect_right(battery.times, end)
+    unplugged = next((b.soc for b in battery.readings[i:j] if not b.charging and b.soc is not None), None)
+    return max((x for x in (soc, unplugged) if x is not None), default=None)
+
+
+def too_fast(distance: float | None, start_ts: datetime, end_ts: datetime) -> bool:
+    """A drive averaging an impossible speed: part of its distance was driven before it started, in a data
+    freeze too short for FROZEN_AFTER. Short drives are left alone: over a few hundred metres the timing is
+    too coarse to tell, and they have no consumption figure anyway."""
+    hours = (end_ts - start_ts).total_seconds() / 3600
+    if distance is None or distance < MIN_KM_FOR_CONSUMPTION or hours <= 0:
+        return False
+    return distance / hours > MAX_AVERAGE_KPH
 
 
 def drive_quality(start: DrivingReading, first: DrivingReading, energy, distance) -> str:

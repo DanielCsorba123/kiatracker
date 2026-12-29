@@ -303,3 +303,36 @@ def test_long_standstill_with_ignition_on_is_not_a_freeze():
     battery = [bat(0, 80.0), bat(10, 79.0), bat(40, 78.0), bat(51, 77.0)]
     [d] = drives_of(Readings(battery=battery, driving=driving))
     assert d.quality == "ok"
+
+
+def test_drive_right_after_charging_starts_from_the_unplugged_charge():
+    """Dec 13: the last parked reading said 96.5 % while still charging, but the car left with 100 %."""
+    r = Readings(
+        battery=[bat(0, 96.5, charging=True), bat(5, 100.0), bat(20, 97.0), bat(35, 94.0)],
+        driving=[drv(0, 1000.0, False), drv(5, 1001.0, True), drv(20, 1015.0, True), drv(35, 1030.0, False)],
+    )
+    [d] = drives_of(r)
+    assert d.soc_start == 100.0
+    assert d.kwh_per_100km == pytest.approx(6.0 / 100 * CAP / 30.0 * 100)
+
+
+def test_first_reading_after_charging_can_already_be_lower():
+    """Unplugged reading seen well into the drive: the charging one is then the better start."""
+    r = Readings(
+        battery=[bat(0, 80.0, charging=True), bat(20, 77.0), bat(35, 74.0)],
+        driving=[drv(0, 1000.0, False), drv(20, 1015.0, True), drv(35, 1030.0, False)],
+    )
+    [d] = drives_of(r)
+    assert d.soc_start == 80.0
+
+
+def test_impossible_speed_is_flagged():
+    """Dec 19: a freeze of 14.5 minutes, just under FROZEN_AFTER, put 10.8 km into a 3.6-minute trip."""
+    driving = [drv(0, 1000.0, False)] + [drv(m, 1000.0 + m * 1.5, True) for m in range(1, 21)]
+    driving += [drv(34.5, 1039.8, True), drv(38, 1040.8, False)]
+    battery = [bat(0, 80.0), bat(20, 73.0), bat(34.5, 71.5), bat(38, 71.0)]
+    trips = [ApiTrip(at(1), at(28)), ApiTrip(at(34.2), at(37.8))]
+    first, second = drives_of(Readings(battery=battery, driving=driving, api_trips=trips))
+    assert first.quality == "ok"
+    assert second.distance_km == pytest.approx(10.8)
+    assert second.quality == "implausible" and second.kwh_per_100km is None

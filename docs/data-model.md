@@ -44,14 +44,14 @@ Readings are deduplicated by (group, car timestamp).
 | `drive_id` | sequential |
 | `start_ts`, `end_ts`, `mid_ts` | refined by API trips where they overlap |
 | `odo_start`, `odo_end`, `distance_km` | odometer |
-| `soc_start`, `soc_end` | nearest battery readings at or before start / at or after end |
+| `soc_start`, `soc_end` | nearest battery readings at or before start / at or after end; if the car was still charging at the last reading before the drive, the first unplugged reading |
 | `energy_kwh` | ΔSOC × capacity; null unless `quality = 'ok'` |
 | `kwh_per_100km` | only for drives of 5 km or more |
 | `start_lat`, `start_lon`, `end_lat`, `end_lon`, `mid_lat`, `mid_lon` | **private** |
 | `start_zone`, `end_zone` | `home` / `other` (null without a configured home) |
 | `api_trips`, `location_points` | evidence behind the drive |
 | `in_progress` | the car is still driving |
-| `quality` | `ok`, `gap` (energy unknown: an unseen period before the drive, or the car's trip list split the drive inside a data freeze) or `implausible` (charge rose, or outside 6–45 kWh/100 km); see [ADR 0004](decisions/0004-data-quality-guardrails.md) |
+| `quality` | `ok`, `gap` (energy unknown: an unseen period before the drive, or the car's trip list split the drive inside a data freeze) or `implausible` (charge rose, outside 6–45 kWh/100 km, or averaging over 140 km/h); see [ADR 0004](decisions/0004-data-quality-guardrails.md) |
 
 ### `drive_segments`
 
